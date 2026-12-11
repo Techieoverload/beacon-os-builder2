@@ -1,99 +1,116 @@
 name: Build BeaconOS Image
 
 on:
-  workflow_dispatch:
+  workflow_dispatch: {}
+  push:
+    branches: [main]
+    paths: ["userpatches/**", "build.sh", ".github/workflows/build-os.yml"]
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
     steps:
-      - name: Checkout repository
+      - name: Check out repo
         uses: actions/checkout@v4
 
-      - name: Free disk space & allocate swap
+      - name: Free disk space (Armbian needs ~50 GB)
         run: |
-          sudo rm -rf /usr/share/dotnet
-          sudo rm -rf /usr/local/lib/android
-          sudo rm -rf /opt/ghc
-          sudo rm -rf /opt/hostedtoolcache/CodeQL
-          sudo docker image prune -a -f || true
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift /opt/az /usr/local/share/powershell /usr/local/.ghcup /usr/local/julia* /opt/microsoft
+          sudo docker image prune --all --force || true
+          df -h /
 
-          if ! swapon --show | grep -q "/swapfile"; then
-            sudo fallocate -l 4G /swapfile 2>/dev/null || sudo dd if=/dev/zero of=/swapfile bs=1M count=4096 status=none
-            sudo chmod 600 /swapfile
-            sudo mkswap /swapfile
-            sudo swapon /swapfile || true
-          fi
+      - name: Register ARM emulators (QEMU) for the cross-architecture build
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64,arm
 
-          df -h
+      - name: Install host emulation packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-user-static binfmt-support
+          ls /proc/sys/fs/binfmt_misc/ || true
+
+      - name: Add swap (kernel linking needs more than the ~6 GB of RAM on the runner)
+        run: |
+          sudo swapoff -a || true
+          sudo fallocate -l 8G /mnt/swapfile
+          sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile
+          sudo swapon /mnt/swapfile
           free -h
 
-      - name: Set up QEMU emulation
-        uses: docker/setup-qemu-action@v3
+      - name: Fetch Armbian build framework
+        run: git clone --depth=1 https://github.com/armbian/build armbian-build
 
-      - name: Clone Armbian Build Engine
+      - name: Add Beacon OS customizations
         run: |
-          git clone --depth 1 https://github.com/armbian/build armbian-build
+          test -f userpatches/customize-image.sh || { echo "userpatches/ missing from repo root"; exit 1; }
+          mkdir -p armbian-build/userpatches
+          cp -r userpatches/. armbian-build/userpatches/
+          find armbian-build/userpatches -type f | sort
 
-      - name: Prepare RootFS Overlay & Userpatches
+      - name: Compile Beacon OS image (Orange Pi 5 Plus)
+        working-directory: armbian-build
         run: |
-          set -euo pipefail
-
-          # 1. Copy userpatches from git repository into Armbian engine
-          mkdir -p armbian-build/userpatches/overlay/usr/local/bin
-          mkdir -p armbian-build/userpatches/overlay/etc/systemd/system
-          cp -r userpatches/* armbian-build/userpatches/
-
-          # 2. Fetch latest pre-built Go-IRL ARM64 binary
-          TAG=$(curl -sfL \
-            -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
-            https://api.github.com/repos/e04/go-irl/releases/latest | jq -r '.tag_name')
-
-          echo "Downloading Go-IRL release: $TAG"
-          DOWNLOAD_URL="https://github.com/e04/go-irl/releases/download/${TAG}/go-irl-linux-arm64.zip"
-          curl -fSL "$DOWNLOAD_URL" -o /tmp/go-irl.zip
-          unzip -o /tmp/go-irl.zip -d armbian-build/userpatches/overlay/usr/local/bin/
-          chmod +x armbian-build/userpatches/overlay/usr/local/bin/*
-
-          # 3. Create Go-IRL Systemd Unit (Headless Mode Fix included)
-          cat << 'EOF' > armbian-build/userpatches/overlay/etc/systemd/system/beacon-srtla.service
-          [Unit]
-          Description=Go-IRL SRTLA Service
-          After=network.target
-
-          [Service]
-          Type=simple
-          User=root
-          ExecStart=/usr/local/bin/go-irl -mode=standalone -cli -srtla-port 5000 -udp-port 5002 -srt-port 5001
-          Restart=always
-          RestartSec=3
-
-          [Install]
-          WantedBy=multi-user.target
-          EOF
-
-      - name: Compile Orange Pi 5 Plus OS
-        run: |
-          sudo modprobe loop || true
-          for i in {0..15}; do
-            sudo mknod -m 0660 /dev/loop$i b 7 $i 2>/dev/null || true
+          # Retry: the kernel source download from GitHub occasionally stalls; a retry resumes from the cache.
+          for attempt in 1 2 3; do
+            echo "=== Build attempt $attempt of 3 ==="
+            ./compile.sh build \
+              BOARD=orangepi5-plus \
+              BRANCH=vendor \
+              RELEASE=bookworm \
+              BUILD_MINIMAL=yes \
+              BUILD_DESKTOP=no \
+              KERNEL_CONFIGURE=no \
+              KERNEL_BTF=no \
+              CPUTHREADS=2 \
+              COMPRESS_OUTPUTIMAGE=sha && break
+            if [ "$attempt" -eq 3 ]; then echo "All 3 attempts failed"; exit 1; fi
+            echo "Attempt $attempt failed, retrying in 60 s"; sleep 60
           done
 
-          cd armbian-build
-          sudo ./compile.sh build \
-            BOARD=orangepi5-plus \
-            BRANCH=vendor \
-            RELEASE=bookworm \
-            BUILD_MINIMAL=yes \
-            BUILD_DESKTOP=no \
-            KERNEL_CONFIGURE=no \
-            KERNEL_BTF=no \
-            PREFER_DOCKER=no \
-            COMPRESS_OUTPUTIMAGE=sha,xz \
-            EXPERT=yes
+      - name: Show end of Armbian log (on failure)
+        if: failure()
+        run: |
+          ls -la armbian-build/output/logs 2>/dev/null || echo "no logs directory"
+          f=$(ls -t armbian-build/output/logs/*.log* 2>/dev/null | head -1)
+          if [ -n "$f" ]; then echo "=== $f"; tail -n 150 "$f"; fi
 
-      - name: Upload Bootable OS Image
+      - name: Upload build logs (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: armbian-build/output/logs/
+          if-no-files-found: ignore
+
+      - name: Rename and compress image
+        continue-on-error: true
+        working-directory: armbian-build/output/images
+        run: |
+          sudo chown -R "$(id -u):$(id -g)" .      # files were created by the build container (root)
+          NAME="BeaconOS-OrangePi5Plus-$(date +%Y%m%d)"
+          for f in *; do
+            case "$f" in
+              *.sha)    rm -f "$f" ;;
+              *.img.xz) mv "$f" "$NAME.img.xz" ;;
+              *.img)    mv "$f" "$NAME.img" ;;
+              *.txt)    mv "$f" "$NAME.txt" ;;
+            esac
+          done
+          if [ -f "$NAME.img" ]; then
+            nice -n 10 xz -T2 -4 "$NAME.img" || [ $? -eq 2 ]   # exit 2 is only a warning
+          fi
+          [ -f "$NAME.img.xz" ] && sha256sum "$NAME.img.xz" > "$NAME.img.xz.sha"
+          ls -la
+
+      - name: Upload image
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: BeaconOS-OrangePi5Plus-Image
           path: armbian-build/output/images/*
+          if-no-files-found: warn
+          retention-days: 30
+          compression-level: 0

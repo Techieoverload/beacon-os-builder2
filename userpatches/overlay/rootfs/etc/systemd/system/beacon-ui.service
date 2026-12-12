@@ -1,0 +1,13 @@
+[Unit]
+Description=beacon web UI
+After=network-online.target
+
+[Service]
+RuntimeDirectory=beacon
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/bin/python3 /opt/beacon/webui.py
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

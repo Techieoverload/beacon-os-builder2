@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Beacon OS setup</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--fg:#14171c;--mut:#667085;--line:#e3e6ea;--acc:#2563eb;--bad:#dc2626}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1116;--card:#171b22;--fg:#e8ebf0;--mut:#8b94a3;--line:#262c36}}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px system-ui,sans-serif;display:grid;place-items:center;min-height:100vh}
+form{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:1.5rem;width:min(92vw,380px)}
+h1{font-size:1.3rem;margin:0 0 .3rem}p{color:var(--mut);margin:.2rem 0 1rem}
+input{font:inherit;width:100%;box-sizing:border-box;padding:.55rem;margin:.3rem 0;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+button{font:inherit;width:100%;padding:.6rem;margin-top:.6rem;border:0;border-radius:8px;background:var(--acc);color:#fff;cursor:pointer}.err{color:var(--bad);min-height:1.2em}
+</style></head><body>
+<form id="f"><h1>Welcome to Beacon OS</h1><p>Create the admin password for this device. You will use it with the username <b>admin</b>.</p>
+<input id="a" type="password" placeholder="Password (8+ characters)" autocomplete="new-password">
+<input id="b" type="password" placeholder="Repeat password" autocomplete="new-password">
+<div class="err" id="e"></div><button>Finish setup</button></form>
+<script>
+document.getElementById('f').onsubmit=async e=>{e.preventDefault();const a=document.getElementById('a').value,b=document.getElementById('b').value,er=document.getElementById('e');
+ if(a!==b){er.textContent='Passwords do not match';return}
+ const r=await fetch('/api/setup',{method:'POST',body:JSON.stringify({password:a})});
+ if(r.ok){location.reload()}else{er.textContent=(await r.json()).error||'Setup failed'}};
+</script></body></html>

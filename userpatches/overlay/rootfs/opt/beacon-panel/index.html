@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Beacon OS</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--fg:#14171c;--mut:#667085;--line:#e3e6ea;--on:#16a34a;--off:#c3c8d0;--bad:#dc2626;--acc:#2563eb}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1116;--card:#171b22;--fg:#e8ebf0;--mut:#8b94a3;--line:#262c36;--off:#3a414d}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px system-ui,sans-serif}
+main{max-width:720px;margin:0 auto;padding:1rem}
+header{display:flex;justify-content:space-between;align-items:center;margin:.5rem 0 1rem}
+h1{font-size:1.3rem;margin:0}a{color:var(--acc);text-decoration:none}
+.sum{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.8rem 1rem;margin-bottom:1rem}
+.sum b.ok{color:var(--on)}.sum b.bad{color:var(--bad)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.8rem 1rem;margin-bottom:.7rem}
+.card.off{opacity:.6}.row{display:flex;justify-content:space-between;align-items:center;gap:1rem}
+.title{font-weight:600}.sub{color:var(--mut);font-size:.85rem;margin-top:.2rem}
+.stats{display:flex;gap:1rem;flex-wrap:wrap;margin-top:.5rem;font-size:.85rem;color:var(--mut)}
+.dot{display:inline-block;width:.6rem;height:.6rem;border-radius:50%;background:var(--off);margin-right:.4rem}
+.dot.up{background:var(--on)}.dot.down{background:var(--bad)}
+.sw{position:relative;width:46px;height:26px;flex:none}.sw input{opacity:0;width:0;height:0}
+.sw span{position:absolute;inset:0;background:var(--off);border-radius:26px;transition:.15s;cursor:pointer}
+.sw span:before{content:"";position:absolute;width:20px;height:20px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.15s}
+.sw input:checked+span{background:var(--on)}.sw input:checked+span:before{transform:translateX(20px)}
+.bars{display:inline-flex;gap:2px;align-items:flex-end;height:14px;margin-left:.4rem}
+.bars i{width:4px;background:var(--off);display:block}.bars i.f{background:var(--on)}
+h2{font-size:1rem;margin:1.4rem 0 .5rem}
+button{font:inherit;padding:.45rem .9rem;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
+button.p{background:var(--acc);border-color:var(--acc);color:#fff}
+input.t{font:inherit;padding:.45rem;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg);width:100%;margin:.4rem 0}
+.net{cursor:pointer}.err{color:var(--bad);font-size:.85rem}.cfg{margin-top:.6rem}.cfg summary{cursor:pointer;color:var(--acc);font-size:.9rem}.frm{margin-top:.5rem}
+</style></head><body><main>
+<header><h1>Beacon OS</h1><a id="settings" href="#">Stream settings →</a></header>
+<div class="sum" id="warn" hidden style="border-color:var(--bad)">This device still uses the default password <b>admin</b> / <b>admin</b>. Change it below.</div>
+<div class="sum" id="sum">Loading…</div>
+<div id="links"></div>
+<h2>Wi-Fi</h2>
+<div class="card"><div class="row"><span class="sub">Nearby networks</span><button id="scan">Scan</button></div>
+<div id="nets"></div><div id="wform" hidden>
+<div class="title" id="wname"></div><input class="t" id="wpw" type="password" placeholder="Password (leave empty if open)">
+<button class="p" id="wgo">Connect</button> <span class="err" id="werr"></span></div></div>
+<h2>Security</h2>
+<div class="card"><div class="title">Change password</div>
+<input class="t" id="pcur" type="password" placeholder="Current password" autocomplete="current-password">
+<input class="t" id="pnew" type="password" placeholder="New password (8+ characters)" autocomplete="new-password">
+<label class="sub"><input id="psys" type="checkbox" checked> Also change the device login (SSH / console user admin)</label>
+<button class="p" id="pgo">Change password</button> <span class="err" id="perr"></span></div>
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const KIND={lan:'LAN (Ethernet)',modem:'Modem',usb:'USB / tether',wifi:'Wi-Fi'};
+let sport=8080;const setLink=()=>{$('#settings').href=location.protocol+'//'+location.hostname+':'+sport+'/'};setLink();
+function bars(sig){const n=sig==null?0:Math.ceil(sig/25);return '<span class="bars">'+[1,2,3,4].map(i=>`<i class="${i<=n?'f':''}" style="height:${i*3+2}px"></i>`).join('')+'</span>'}
+function card(l){const m=l.modem,up=l.state==='up'||l.state==='unknown'&&l.ip;
+ const dot=!l.enabled?'':(l.alive?'up':'down');
+ let sub=KIND[l.kind]||l.kind;
+ if(m){sub+=' · '+esc([m.operator,m.tech,m.state].filter(Boolean).join(' · '))}
+ const st=[];if(l.ip)st.push(esc(l.ip));
+ if(l.enabled&&l.alive!=null){st.push('RTT '+(l.rtt_ms??'–')+' ms','↑ '+l.tx_kbps+' kbps','acked '+l.ack_kbps+' kbps','lost '+l.lost)}
+ if(!l.enabled)st.push('Not used for streaming');
+ return `<div class="card ${l.enabled?'':'off'}"><div class="row"><div><div class="title"><span class="dot ${dot}"></span>${esc(l.name)}${m?bars(m.signal):''}</div>
+ <div class="sub">${sub}${m&&m.model?' · '+esc(m.model):''}</div></div>
+ <label class="sw"><input type="checkbox" data-n="${esc(l.name)}" ${l.enabled?'checked':''}><span></span></label></div>
+ <div class="stats">${st.map(x=>`<span>${x}</span>`).join('')}</div>${m?modemForm(l):''}</div>`}
+function modemForm(l){const m=l.modem;return `<details class="cfg"><summary>Modem settings${m.unlock?' · <span class="err">SIM locked</span>':''}</summary>
+ ${m.unlock?`<div class="frm"><input class="t" data-f="pin" placeholder="SIM PIN" inputmode="numeric" autocomplete="off"><button data-a="pin" data-n="${esc(l.name)}">Unlock SIM</button></div>`:''}
+ <div class="frm"><input class="t" data-f="apn" placeholder="APN (e.g. internet)" value="${esc(m.apn||'')}" autocomplete="off">
+ <input class="t" data-f="user" placeholder="Username (optional)" autocomplete="off"><input class="t" data-f="password" type="password" placeholder="Password (optional)" autocomplete="new-password">
+ <button class="p" data-a="apn" data-n="${esc(l.name)}">Save &amp; connect</button> <span class="err" data-e="${esc(l.name)}"></span></div></details>`}
+async function poll(){try{const d=await (await fetch('/api/links')).json();const s=d.stream||{};$('#warn').hidden=!d.default_password;if(d.settings_port&&d.settings_port!==sport){sport=d.settings_port;setLink()}
+ $('#sum').innerHTML=`Stream: <b class="${s.state==='streaming'?'ok':'bad'}">${esc(s.state||'unknown')}</b> · ${s.bitrate_kbps||0} kbps · ${d.alive_links??0} link(s) active`;
+ const typing=document.activeElement&&document.activeElement.tagName==='INPUT'&&document.activeElement.type!=='checkbox';
+ if(!typing&&!document.querySelector('#links details[open]'))$('#links').innerHTML=d.links.map(card).join('')||'<div class="card">No network interfaces found.</div>'}catch(e){$('#sum').textContent='Panel unreachable'}}
+$('#links').onchange=async e=>{const c=e.target;if(c.dataset.n){c.blur();await fetch('/api/link',{method:'POST',body:JSON.stringify({name:c.dataset.n,enabled:c.checked})});poll()}};
+$('#links').onclick=async e=>{const b=e.target.closest('button[data-a]');if(!b)return;const card=b.closest('details'),f={};
+ card.querySelectorAll('[data-f]').forEach(i=>f[i.dataset.f]=i.value);const msg=card.querySelector('[data-e]');
+ const body=b.dataset.a==='pin'?{name:b.dataset.n,pin:f.pin}:{name:b.dataset.n,apn:f.apn,user:f.user,password:f.password};
+ if(msg)msg.textContent='Working…';b.disabled=true;
+ const r=await fetch('/api/modem/'+b.dataset.a,{method:'POST',body:JSON.stringify(body)});b.disabled=false;
+ if(r.ok){card.open=false;poll()}else if(msg)msg.textContent=(await r.json()).error||'Failed'};
+$('#pgo').onclick=async()=>{const e=$('#perr');e.textContent='Working…';
+ const r=await fetch('/api/password',{method:'POST',body:JSON.stringify({current:$('#pcur').value,new:$('#pnew').value,system:$('#psys').checked})});
+ if(r.ok){e.textContent='';alert('Password changed. Log in again with the new password.');location.reload()}else{e.textContent=(await r.json()).error||'Failed'}};
+let sel=null;
+async function nets(){const n=await (await fetch('/api/wifi')).json();
+ $('#nets').innerHTML=n.map(x=>`<div class="row net" data-s="${esc(x.ssid)}" data-k="${x.secured}"><span>${x.active?'● ':''}${esc(x.ssid)}${x.secured?' 🔒':''}</span><span class="sub">${x.signal}%</span></div>`).join('')||'<div class="sub">No networks found.</div>'}
+$('#nets').onclick=e=>{const r=e.target.closest('.net');if(!r)return;sel=r.dataset.s;$('#wname').textContent=sel;$('#wform').hidden=false;$('#wpw').value='';$('#werr').textContent=''};
+$('#scan').onclick=async()=>{await fetch('/api/wifi/scan',{method:'POST',body:'{}'});setTimeout(nets,2500)};
+$('#wgo').onclick=async()=>{$('#werr').textContent='Connecting…';const r=await fetch('/api/wifi/connect',{method:'POST',body:JSON.stringify({ssid:sel,password:$('#wpw').value})});
+ if(r.ok){$('#werr').textContent='';$('#wform').hidden=true;nets();poll()}else{$('#werr').textContent=(await r.json()).error||'Failed'}};
+poll();nets();setInterval(poll,2000);
+</script></main></body></html>

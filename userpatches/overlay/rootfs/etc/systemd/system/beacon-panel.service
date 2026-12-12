@@ -1,0 +1,14 @@
+[Unit]
+Description=Beacon control panel (separate app)
+After=network-online.target NetworkManager.service ModemManager.service
+Wants=ModemManager.service
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/beacon-panel/panel.py
+RuntimeDirectory=beacon
+RuntimeDirectoryPreserve=yes
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

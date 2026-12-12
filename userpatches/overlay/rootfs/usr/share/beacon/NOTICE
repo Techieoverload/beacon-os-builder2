@@ -1,0 +1,15 @@
+Beacon OS
+=========
+Beacon OS is built on Debian GNU/Linux and the Armbian build framework, and includes the
+Linux kernel, U-Boot, GStreamer, SRT (Haivision), ModemManager, NetworkManager, Avahi and
+other free software. Each component remains under its own license; license texts are in
+/usr/share/doc/*/copyright (where present) and in the corresponding source packages.
+
+Source code for GPL/LGPL components is available from the Debian and Armbian projects
+(https://www.debian.org, https://www.armbian.com) and on request from the distributor of this image.
+
+The Beacon software in /opt/beacon and /opt/beacon-panel is original work and is not
+derived from BELABOX code.
+
+"Debian" and "Armbian" are trademarks of their respective owners; Beacon OS is not affiliated with
+or endorsed by either project.

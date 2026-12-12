@@ -1,0 +1,15 @@
+[Unit]
+Description=beacon encoder + adaptive bitrate
+After=beacon-bond.service network-online.target
+Wants=beacon-bond.service
+
+[Service]
+RuntimeDirectory=beacon
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/bin/python3 /opt/beacon/streamd.py
+Restart=always
+RestartSec=3
+Nice=-5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,37 @@
+{
+  "server": {
+    "host": "",
+    "bond_port": 5000,
+    "srt_port": 4001,
+    "srt_latency_ms": 2000,
+    "streamid": ""
+  },
+  "bonding": {
+    "enabled": true,
+    "local_port": 6000,
+    "autodetect": true,
+    "links": []
+  },
+  "video": {
+    "input": "raw",
+    "source": "/dev/video0",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "codec": "h264",
+    "encoder": "mpp",
+    "min_kbps": 1500,
+    "max_kbps": 6000,
+    "start_kbps": 3500,
+    "gop_seconds": 2,
+    "allow_h265": false
+  },
+  "audio": {
+    "enabled": true,
+    "device": "default",
+    "kbps": 128
+  },
+  "ui": {
+    "port": 8080
+  }
+}

@@ -1,0 +1,3 @@
+#!/bin/sh
+IP=$(hostname -I 2>/dev/null | cut -d' ' -f1)
+printf '\n  Beacon OS\n\n  Control panel:    http://beacon.local/   (http://%s/)\n  Stream settings:  http://beacon.local:8080/\n  Default login:    admin / admin (change it in the panel)\n  Test the encoder: beacon-test-encode\n  Install to NVMe:  sudo beacon-install\n\n' "$IP"
